@@ -2,17 +2,26 @@
 
 import { useRef, useState, useEffect, useCallback } from "react";
 import VideoCard from "./VideoCard";
-import type { VideoResult } from "@/app/api/search/route";
+import { useSavedRecipes } from "@/lib/useSavedRecipes";
+import type { VideoResult } from "@/lib/types";
 
 interface VideoFeedProps {
   videos: VideoResult[];
   onBack: () => void;
   query: string;
+  initialIndex?: number;
 }
 
-export default function VideoFeed({ videos, onBack, query }: VideoFeedProps) {
+const SOURCE_LABELS: Record<string, string> = {
+  youtube: "YouTube",
+  tiktok: "TikTok",
+  instagram: "Reels",
+};
+
+export default function VideoFeed({ videos, onBack, query, initialIndex = 0 }: VideoFeedProps) {
   const containerRef = useRef<HTMLDivElement>(null);
-  const [activeIndex, setActiveIndex] = useState(0);
+  const [activeIndex, setActiveIndex] = useState(initialIndex);
+  const { isSaved, toggleSave } = useSavedRecipes();
 
   const handleScroll = useCallback(() => {
     const el = containerRef.current;
@@ -27,6 +36,16 @@ export default function VideoFeed({ videos, onBack, query }: VideoFeedProps) {
     el.addEventListener("scroll", handleScroll, { passive: true });
     return () => el.removeEventListener("scroll", handleScroll);
   }, [handleScroll]);
+
+  useEffect(() => {
+    if (initialIndex > 0) {
+      const el = containerRef.current;
+      if (!el) return;
+      requestAnimationFrame(() => {
+        el.scrollTo({ top: initialIndex * el.clientHeight });
+      });
+    }
+  }, [initialIndex]);
 
   useEffect(() => {
     function handleKeyDown(e: KeyboardEvent) {
@@ -46,6 +65,11 @@ export default function VideoFeed({ videos, onBack, query }: VideoFeedProps) {
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, [activeIndex, videos.length]);
 
+  const activeVideo = videos[activeIndex];
+  const sourceLabel = activeVideo
+    ? SOURCE_LABELS[activeVideo.source] ?? activeVideo.source
+    : "";
+
   return (
     <div className="fixed inset-0 z-50 bg-black">
       {/* Back button */}
@@ -53,13 +77,23 @@ export default function VideoFeed({ videos, onBack, query }: VideoFeedProps) {
         onClick={onBack}
         className="fixed top-4 left-4 z-[60] flex items-center gap-2 rounded-full bg-black/50 backdrop-blur-sm px-4 py-2 text-sm font-medium text-white transition-all hover:bg-black/70"
       >
-        <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-          <path strokeLinecap="round" strokeLinejoin="round" d="M15 19l-7-7 7-7" />
+        <svg
+          className="h-4 w-4"
+          fill="none"
+          viewBox="0 0 24 24"
+          stroke="currentColor"
+          strokeWidth={2}
+        >
+          <path
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            d="M15 19l-7-7 7-7"
+          />
         </svg>
         Back
       </button>
 
-      {/* Query badge + counter — top center to avoid YouTube controls */}
+      {/* Query badge + source + counter */}
       <div className="fixed top-4 left-1/2 -translate-x-1/2 z-[60] flex items-center gap-2">
         <div className="rounded-full bg-black/50 backdrop-blur-sm px-4 py-2 text-sm text-white/80">
           {query}
@@ -67,6 +101,11 @@ export default function VideoFeed({ videos, onBack, query }: VideoFeedProps) {
         <div className="rounded-full bg-black/50 backdrop-blur-sm px-3 py-2 text-xs text-white/60 tabular-nums">
           {activeIndex + 1} / {videos.length}
         </div>
+        {sourceLabel && (
+          <div className="rounded-full bg-black/50 backdrop-blur-sm px-3 py-2 text-xs text-white/60">
+            {sourceLabel}
+          </div>
+        )}
       </div>
 
       {/* Scrollable feed */}
@@ -76,9 +115,11 @@ export default function VideoFeed({ videos, onBack, query }: VideoFeedProps) {
       >
         {videos.map((video, i) => (
           <VideoCard
-            key={video.id}
+            key={`${video.source}-${video.id}`}
             {...video}
             isActive={i === activeIndex}
+            isSaved={isSaved(video.id, video.source)}
+            onToggleSave={() => toggleSave(video)}
           />
         ))}
       </div>

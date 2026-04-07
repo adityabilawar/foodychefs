@@ -1,9 +1,11 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useEffect } from "react";
+import Link from "next/link";
 import SearchBar from "@/components/SearchBar";
 import VideoFeed from "@/components/VideoFeed";
-import type { VideoResult } from "@/app/api/search/route";
+import { useSavedRecipes } from "@/lib/useSavedRecipes";
+import type { VideoResult, Platform } from "@/lib/types";
 
 export default function Home() {
   const [videos, setVideos] = useState<VideoResult[]>([]);
@@ -11,8 +13,14 @@ export default function Home() {
   const [error, setError] = useState<string | null>(null);
   const [query, setQuery] = useState("");
   const [showFeed, setShowFeed] = useState(false);
+  const [mounted, setMounted] = useState(false);
+  const { savedRecipes, count: savedCount } = useSavedRecipes();
+  const [showSavedFeed, setShowSavedFeed] = useState(false);
+  const [savedFeedIndex, setSavedFeedIndex] = useState(0);
 
-  async function handleSearch(ingredients: string) {
+  useEffect(() => setMounted(true), []);
+
+  async function handleSearch(ingredients: string, platforms?: Platform[]) {
     setLoading(true);
     setError(null);
 
@@ -20,7 +28,7 @@ export default function Home() {
       const res = await fetch("/api/search", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ ingredients }),
+        body: JSON.stringify({ ingredients, platforms }),
       });
 
       const data = await res.json();
@@ -31,7 +39,7 @@ export default function Home() {
       }
 
       if (!data.videos?.length) {
-        setError("No videos found. Try different ingredients!");
+        setError(data.error ?? "No videos found. Try different ingredients!");
         return;
       }
 
@@ -49,12 +57,43 @@ export default function Home() {
     setShowFeed(false);
   }
 
+  if (showSavedFeed && savedRecipes.length > 0) {
+    return (
+      <VideoFeed
+        videos={savedRecipes}
+        onBack={() => setShowSavedFeed(false)}
+        query="Saved Recipes"
+        initialIndex={Math.min(savedFeedIndex, savedRecipes.length - 1)}
+      />
+    );
+  }
+
   if (showFeed && videos.length > 0) {
     return <VideoFeed videos={videos} onBack={handleBack} query={query} />;
   }
 
   return (
     <div className="flex flex-col flex-1 items-center justify-center min-h-screen bg-gradient-to-br from-orange-50 via-white to-amber-50 px-4 font-sans dark:from-zinc-950 dark:via-zinc-900 dark:to-zinc-950">
+      {/* Saved recipes link */}
+      {mounted && savedCount > 0 && (
+        <Link
+          href="/saved"
+          className="fixed top-4 right-4 z-50 inline-flex items-center gap-2 rounded-full bg-white/80 backdrop-blur-sm border border-orange-200 px-4 py-2 text-sm font-medium text-orange-600 shadow-sm transition-all hover:bg-orange-50 hover:border-orange-300 dark:bg-zinc-900/80 dark:border-orange-800 dark:text-orange-400 dark:hover:bg-zinc-800/80"
+        >
+          <svg
+            className="h-4 w-4"
+            viewBox="0 0 24 24"
+            fill="currentColor"
+          >
+            <path d="M11.645 20.91l-.007-.003-.022-.012a15.247 15.247 0 01-.383-.218 25.18 25.18 0 01-4.244-3.17C4.688 15.36 2.25 12.174 2.25 8.25 2.25 5.322 4.714 3 7.688 3A5.5 5.5 0 0112 5.052 5.5 5.5 0 0116.313 3c2.973 0 5.437 2.322 5.437 5.25 0 3.925-2.438 7.111-4.739 9.256a25.175 25.175 0 01-4.244 3.17 15.247 15.247 0 01-.383.219l-.022.012-.007.004-.003.001a.752.752 0 01-.704 0l-.003-.001z" />
+          </svg>
+          Saved
+          <span className="rounded-full bg-orange-500 px-2 py-0.5 text-xs text-white">
+            {savedCount}
+          </span>
+        </Link>
+      )}
+
       <main className="flex flex-col items-center gap-8 w-full max-w-2xl text-center">
         {/* Logo / Branding */}
         <div className="flex flex-col items-center gap-3">
@@ -98,23 +137,76 @@ export default function Home() {
 
         {/* Hints */}
         <div className="flex flex-wrap justify-center gap-2 mt-2">
-          {["chicken, garlic", "pasta, tomato", "salmon, lemon", "tofu, ginger"].map(
-            (hint) => (
-              <button
-                key={hint}
-                onClick={() => handleSearch(hint)}
-                disabled={loading}
-                className="rounded-full border border-zinc-200 bg-white px-4 py-1.5 text-sm text-zinc-600 transition-all hover:border-orange-300 hover:text-orange-600 active:scale-95 disabled:opacity-50 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-300 dark:hover:border-orange-500 dark:hover:text-orange-400"
-              >
-                {hint}
-              </button>
-            )
-          )}
+          {[
+            "chicken, garlic",
+            "pasta, tomato",
+            "salmon, lemon",
+            "tofu, ginger",
+          ].map((hint) => (
+            <button
+              key={hint}
+              onClick={() => handleSearch(hint)}
+              disabled={loading}
+              className="rounded-full border border-zinc-200 bg-white px-4 py-1.5 text-sm text-zinc-600 transition-all hover:border-orange-300 hover:text-orange-600 active:scale-95 disabled:opacity-50 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-300 dark:hover:border-orange-500 dark:hover:text-orange-400"
+            >
+              {hint}
+            </button>
+          ))}
         </div>
+
+        {/* Saved Recipes Section */}
+        {mounted && savedCount > 0 && (
+          <div className="w-full mt-4">
+            <div className="flex items-center justify-between mb-3 px-1">
+              <h2 className="text-lg font-semibold text-zinc-800 dark:text-zinc-200">
+                Saved Recipes
+              </h2>
+              <Link
+                href="/saved"
+                className="text-sm text-orange-500 hover:text-orange-600 dark:hover:text-orange-400 transition-colors"
+              >
+                View all ({savedCount})
+              </Link>
+            </div>
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
+              {savedRecipes.slice(0, 6).map((recipe, i) => (
+                <button
+                  key={`${recipe.source}-${recipe.id}`}
+                  onClick={() => {
+                    setSavedFeedIndex(i);
+                    setShowSavedFeed(true);
+                  }}
+                  className="group relative overflow-hidden rounded-xl bg-zinc-100 dark:bg-zinc-800 text-left transition-all hover:ring-2 hover:ring-orange-400 active:scale-[0.97]"
+                >
+                  <div className="aspect-video relative">
+                    <img
+                      src={recipe.thumbnail}
+                      alt={recipe.title}
+                      className="h-full w-full object-cover transition-transform group-hover:scale-105"
+                    />
+                    <div className="absolute inset-0 bg-gradient-to-t from-black/70 via-transparent to-transparent" />
+                    <div className="absolute bottom-0 left-0 right-0 p-2">
+                      <p className="text-[11px] font-medium text-white line-clamp-2 leading-tight drop-shadow">
+                        {recipe.title}
+                      </p>
+                    </div>
+                    <span
+                      className={`absolute top-1.5 right-1.5 rounded-full ${
+                        recipe.source === "youtube" ? "bg-red-600" : "bg-black"
+                      } px-1.5 py-0.5 text-[9px] font-semibold text-white`}
+                    >
+                      {recipe.source === "youtube" ? "YT" : "TT"}
+                    </span>
+                  </div>
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
 
         {/* Footer hint */}
         <p className="mt-8 text-xs text-zinc-400 dark:text-zinc-600">
-          Powered by YouTube Shorts &middot; Scroll or swipe through results
+          YouTube &middot; TikTok &middot; Scroll or swipe through results
         </p>
       </main>
     </div>
