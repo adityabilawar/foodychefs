@@ -38,7 +38,16 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  const query = `${ingredients.trim()} recipe`;
+  // Parse ingredients: split by commas, trim, remove empty entries
+  const parsed = ingredients
+    .split(",")
+    .map((s) => s.trim().toLowerCase())
+    .filter(Boolean);
+
+  // Build a clean search query: "chicken garlic lemon recipe"
+  // This matches YouTube's best search formula for ingredient-based recipes
+  const query = `${parsed.join(" ")} recipe`;
+
   const params = new URLSearchParams({
     part: "snippet",
     q: query,
