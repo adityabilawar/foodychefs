@@ -4,6 +4,7 @@ import { useState, useEffect, useCallback } from "react";
 import type { VideoResult, Platform, SavedRecipe } from "@/lib/types";
 
 const STORAGE_KEY = "foodychefs-saved-recipes";
+const SYNC_EVENT = "foodychefs-saved-sync";
 
 function readFromStorage(): SavedRecipe[] {
   if (typeof window === "undefined") return [];
@@ -15,12 +16,14 @@ function readFromStorage(): SavedRecipe[] {
   }
 }
 
-function writeToStorage(recipes: SavedRecipe[]) {
+function writeAndBroadcast(recipes: SavedRecipe[]) {
   try {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(recipes));
   } catch {
     // localStorage full or unavailable
   }
+  // Notify other hook instances in the same page
+  window.dispatchEvent(new Event(SYNC_EVENT));
 }
 
 export function useSavedRecipes() {
@@ -28,6 +31,15 @@ export function useSavedRecipes() {
 
   useEffect(() => {
     setSavedRecipes(readFromStorage());
+
+    // Re-read when another hook instance writes, or when this tab regains focus
+    const sync = () => setSavedRecipes(readFromStorage());
+    window.addEventListener(SYNC_EVENT, sync);
+    window.addEventListener("focus", sync);
+    return () => {
+      window.removeEventListener(SYNC_EVENT, sync);
+      window.removeEventListener("focus", sync);
+    };
   }, []);
 
   const isSaved = useCallback(
@@ -47,7 +59,7 @@ export function useSavedRecipes() {
               (r) => !(r.id === video.id && r.source === video.source)
             )
           : [{ ...video, savedAt: Date.now() }, ...prev];
-        writeToStorage(next);
+        writeAndBroadcast(next);
         return next;
       });
     },
@@ -60,7 +72,7 @@ export function useSavedRecipes() {
         const next = prev.filter(
           (r) => !(r.id === videoId && r.source === source)
         );
-        writeToStorage(next);
+        writeAndBroadcast(next);
         return next;
       });
     },
