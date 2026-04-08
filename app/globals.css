@@ -40,3 +40,26 @@ body {
   -ms-overflow-style: none;
   scrollbar-width: none;
 }
+
+.feed-vertical-scroll {
+  overscroll-behavior-y: contain;
+}
+
+@keyframes mute-tap-fade {
+  0% {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(1);
+  }
+  65% {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, -50%) scale(0.92);
+  }
+}
+
+.mute-tap-feedback {
+  animation: mute-tap-fade 1s ease-out forwards;
+}

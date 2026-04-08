@@ -5,10 +5,11 @@ import Link from "next/link";
 import SearchBar from "@/components/SearchBar";
 import VideoFeed from "@/components/VideoFeed";
 import { useSavedRecipes } from "@/lib/useSavedRecipes";
-import type { VideoResult, Platform } from "@/lib/types";
+import type { VideoResult, Platform, MatchMode } from "@/lib/types";
 
 export default function Home() {
   const [videos, setVideos] = useState<VideoResult[]>([]);
+  const [matchMode, setMatchMode] = useState<MatchMode | undefined>(undefined);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [query, setQuery] = useState("");
@@ -23,6 +24,7 @@ export default function Home() {
   async function handleSearch(ingredients: string, platforms?: Platform[]) {
     setLoading(true);
     setError(null);
+    setMatchMode(undefined);
 
     try {
       const res = await fetch("/api/search", {
@@ -31,7 +33,76 @@ export default function Home() {
         body: JSON.stringify({ ingredients, platforms }),
       });
 
-      const data = await res.json();
+      // #region agent log
+      fetch("http://127.0.0.1:7649/ingest/08d3624c-d5f7-414f-86aa-68c3f78d6d0a", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "X-Debug-Session-Id": "34f5a0",
+        },
+        body: JSON.stringify({
+          sessionId: "34f5a0",
+          location: "app/page.tsx:handleSearch:afterFetch",
+          message: "search response headers",
+          data: { ok: res.ok, status: res.status },
+          timestamp: Date.now(),
+          hypothesisId: "H5",
+        }),
+      }).catch(() => {});
+      // #endregion
+
+      let data: {
+        videos?: VideoResult[];
+        error?: string;
+        matchMode?: string;
+      };
+      try {
+        data = await res.json();
+      } catch (jsonErr) {
+        // #region agent log
+        fetch(
+          "http://127.0.0.1:7649/ingest/08d3624c-d5f7-414f-86aa-68c3f78d6d0a",
+          {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              "X-Debug-Session-Id": "34f5a0",
+            },
+            body: JSON.stringify({
+              sessionId: "34f5a0",
+              location: "app/page.tsx:handleSearch:jsonFail",
+              message: "res.json failed",
+              data: { err: String(jsonErr) },
+              timestamp: Date.now(),
+              hypothesisId: "H4",
+            }),
+          }
+        ).catch(() => {});
+        // #endregion
+        throw jsonErr;
+      }
+
+      // #region agent log
+      fetch("http://127.0.0.1:7649/ingest/08d3624c-d5f7-414f-86aa-68c3f78d6d0a", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "X-Debug-Session-Id": "34f5a0",
+        },
+        body: JSON.stringify({
+          sessionId: "34f5a0",
+          location: "app/page.tsx:handleSearch:parsed",
+          message: "search body parsed",
+          data: {
+            videoLen: data.videos?.length ?? 0,
+            hasErrorField: Boolean(data.error),
+            errorPreview: data.error?.slice?.(0, 80),
+          },
+          timestamp: Date.now(),
+          hypothesisId: "H2-H5",
+        }),
+      }).catch(() => {});
+      // #endregion
 
       if (!res.ok) {
         setError(data.error ?? "Search failed");
@@ -44,9 +115,27 @@ export default function Home() {
       }
 
       setVideos(data.videos);
+      setMatchMode(data.matchMode === "relaxed" ? "relaxed" : "strict");
       setQuery(ingredients);
       setShowFeed(true);
-    } catch {
+    } catch (err) {
+      // #region agent log
+      fetch("http://127.0.0.1:7649/ingest/08d3624c-d5f7-414f-86aa-68c3f78d6d0a", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "X-Debug-Session-Id": "34f5a0",
+        },
+        body: JSON.stringify({
+          sessionId: "34f5a0",
+          location: "app/page.tsx:handleSearch:catch",
+          message: "handleSearch catch",
+          data: { err: String(err) },
+          timestamp: Date.now(),
+          hypothesisId: "H1-H4",
+        }),
+      }).catch(() => {});
+      // #endregion
       setError("Network error. Please try again.");
     } finally {
       setLoading(false);
@@ -69,7 +158,14 @@ export default function Home() {
   }
 
   if (showFeed && videos.length > 0) {
-    return <VideoFeed videos={videos} onBack={handleBack} query={query} />;
+    return (
+      <VideoFeed
+        videos={videos}
+        onBack={handleBack}
+        query={query}
+        matchMode={matchMode}
+      />
+    );
   }
 
   return (

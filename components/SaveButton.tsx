@@ -13,7 +13,7 @@ export default function SaveButton({ isSaved, onToggle }: SaveButtonProps) {
         onToggle();
       }}
       aria-label={isSaved ? "Unsave recipe" : "Save recipe"}
-      className="pointer-events-auto flex h-12 w-12 items-center justify-center rounded-full bg-black/50 backdrop-blur-md border border-white/20 shadow-lg transition-all active:scale-90 hover:bg-black/60"
+      className="pointer-events-auto flex h-14 w-14 items-center justify-center rounded-full bg-black/35 backdrop-blur-md shadow-[0_2px_12px_rgba(0,0,0,0.35)] transition-all active:scale-90 hover:bg-black/45"
     >
       {isSaved ? (
         <svg

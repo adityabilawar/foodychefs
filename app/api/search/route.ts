@@ -1,36 +1,66 @@
 import { NextRequest, NextResponse } from "next/server";
-import type { Platform, VideoResult } from "@/lib/types";
+import { withTimeout } from "@/lib/async";
+import type { MatchMode, Platform, VideoResult } from "@/lib/types";
+import { scoreResult } from "@/lib/rank";
 import { searchYouTube } from "@/lib/youtube";
 import { searchTikTok } from "@/lib/tiktok";
 
-export type { VideoResult, Platform } from "@/lib/types";
+export type { VideoResult, Platform, MatchMode } from "@/lib/types";
 
 const ALL_PLATFORMS: Platform[] = ["youtube", "tiktok"];
 
-const fetchers: Record<Platform, (query: string) => Promise<VideoResult[]>> = {
+/** YouTube may run several search + videos.list calls in fallback tiers. */
+const FETCH_TIMEOUT_MS = 15_000;
+
+const fetchers = {
   youtube: searchYouTube,
   tiktok: searchTikTok,
-};
-
-function interleave(groups: VideoResult[][]): VideoResult[] {
-  const result: VideoResult[] = [];
-  const maxLen = Math.max(...groups.map((g) => g.length), 0);
-  for (let i = 0; i < maxLen; i++) {
-    for (const group of groups) {
-      if (i < group.length) {
-        result.push(group[i]);
-      }
-    }
-  }
-  return result;
-}
+} as const;
 
 export async function POST(req: NextRequest) {
-  const body = (await req.json()) as {
-    ingredients: string;
-    platforms?: Platform[];
-  };
+  // #region agent log
+  fetch("http://127.0.0.1:7649/ingest/08d3624c-d5f7-414f-86aa-68c3f78d6d0a", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      "X-Debug-Session-Id": "34f5a0",
+    },
+    body: JSON.stringify({
+      sessionId: "34f5a0",
+      location: "app/api/search/route.ts:POST:entry",
+      message: "search POST entered",
+      data: {},
+      timestamp: Date.now(),
+      hypothesisId: "H1",
+    }),
+  }).catch(() => {});
+  // #endregion
 
+  let body: { ingredients: string; platforms?: Platform[] };
+  try {
+    body = (await req.json()) as { ingredients: string; platforms?: Platform[] };
+  } catch (parseErr) {
+    // #region agent log
+    fetch("http://127.0.0.1:7649/ingest/08d3624c-d5f7-414f-86aa-68c3f78d6d0a", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "X-Debug-Session-Id": "34f5a0",
+      },
+      body: JSON.stringify({
+        sessionId: "34f5a0",
+        location: "app/api/search/route.ts:POST:json",
+        message: "req.json failed",
+        data: { err: String(parseErr) },
+        timestamp: Date.now(),
+        hypothesisId: "H1",
+      }),
+    }).catch(() => {});
+    // #endregion
+    throw parseErr;
+  }
+
+  try {
   const { ingredients } = body;
 
   if (!ingredients?.trim()) {
@@ -56,24 +86,118 @@ export async function POST(req: NextRequest) {
     .map((s) => s.trim().toLowerCase())
     .filter(Boolean);
 
-  const query = `${parsed.join(" ")} recipe`;
-
   const results = await Promise.allSettled(
-    platforms.map((p) => fetchers[p](query))
+    platforms.map((p) =>
+      withTimeout(fetchers[p](parsed), FETCH_TIMEOUT_MS)
+    )
   );
 
-  const groups = results.map((r) =>
-    r.status === "fulfilled" ? r.value : []
-  );
+  // #region agent log
+  fetch("http://127.0.0.1:7649/ingest/08d3624c-d5f7-414f-86aa-68c3f78d6d0a", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      "X-Debug-Session-Id": "34f5a0",
+    },
+    body: JSON.stringify({
+      sessionId: "34f5a0",
+      location: "app/api/search/route.ts:POST:settled",
+      message: "platform fetches settled",
+      data: {
+        platforms,
+        parsedLen: parsed.length,
+        settled: results.map((r, i) => ({
+          platform: platforms[i],
+          status: r.status,
+          reason:
+            r.status === "rejected" ? String((r as PromiseRejectedResult).reason) : undefined,
+          videoCount:
+            r.status === "fulfilled" ? r.value.videos.length : undefined,
+        })),
+      },
+      timestamp: Date.now(),
+      hypothesisId: "H2",
+    }),
+  }).catch(() => {});
+  // #endregion
 
-  const videos = interleave(groups);
+  let matchMode: MatchMode = "strict";
+  const merged: VideoResult[] = [];
 
-  if (videos.length === 0) {
+  for (const r of results) {
+    if (r.status === "fulfilled") {
+      merged.push(...r.value.videos);
+      if (r.value.matchMode === "relaxed") {
+        matchMode = "relaxed";
+      }
+    }
+  }
+
+  const ranked = merged
+    .map((v) => ({ video: v, score: scoreResult(v, parsed) }))
+    .sort((a, b) => b.score - a.score)
+    .map(({ video }) => video);
+
+  if (ranked.length === 0) {
+    // #region agent log
+    fetch("http://127.0.0.1:7649/ingest/08d3624c-d5f7-414f-86aa-68c3f78d6d0a", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "X-Debug-Session-Id": "34f5a0",
+      },
+      body: JSON.stringify({
+        sessionId: "34f5a0",
+        location: "app/api/search/route.ts:POST:empty",
+        message: "returning no videos",
+        data: { mergedBeforeRank: merged.length },
+        timestamp: Date.now(),
+        hypothesisId: "H2",
+      }),
+    }).catch(() => {});
+    // #endregion
     return NextResponse.json(
       { error: "No videos found. Try different ingredients!" },
       { status: 200 }
     );
   }
 
-  return NextResponse.json({ videos });
+  // #region agent log
+  fetch("http://127.0.0.1:7649/ingest/08d3624c-d5f7-414f-86aa-68c3f78d6d0a", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      "X-Debug-Session-Id": "34f5a0",
+    },
+    body: JSON.stringify({
+      sessionId: "34f5a0",
+      location: "app/api/search/route.ts:POST:success",
+      message: "returning videos",
+      data: { count: ranked.length, matchMode },
+      timestamp: Date.now(),
+      hypothesisId: "H5",
+    }),
+  }).catch(() => {});
+  // #endregion
+  return NextResponse.json({ videos: ranked, matchMode });
+  } catch (routeErr) {
+    // #region agent log
+    fetch("http://127.0.0.1:7649/ingest/08d3624c-d5f7-414f-86aa-68c3f78d6d0a", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "X-Debug-Session-Id": "34f5a0",
+      },
+      body: JSON.stringify({
+        sessionId: "34f5a0",
+        location: "app/api/search/route.ts:POST:catch",
+        message: "route threw",
+        data: { err: String(routeErr) },
+        timestamp: Date.now(),
+        hypothesisId: "H3",
+      }),
+    }).catch(() => {});
+    // #endregion
+    throw routeErr;
+  }
 }

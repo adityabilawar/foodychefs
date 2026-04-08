@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useEffect, useCallback } from "react";
+import { useRef, useEffect, useCallback, useState } from "react";
 import SaveButton from "./SaveButton";
 import type { Platform } from "@/lib/types";
 
@@ -26,9 +26,9 @@ function getEmbedUrl(source: Platform, id: string): string {
   }
 }
 
-const platformMeta: Record<Platform, { label: string; color: string }> = {
-  youtube: { label: "YouTube", color: "bg-red-600" },
-  tiktok: { label: "TikTok", color: "bg-black" },
+const platformShort: Record<Platform, string> = {
+  youtube: "YT",
+  tiktok: "TT",
 };
 
 export default function VideoCard({
@@ -44,33 +44,58 @@ export default function VideoCard({
   onToggleSave,
 }: VideoCardProps) {
   const embedUrl = getEmbedUrl(source, id);
-  const meta = platformMeta[source];
   const useDirect = source === "tiktok" && directVideoUrl;
   const videoRef = useRef<HTMLVideoElement>(null);
+  const [muted, setMuted] = useState(true);
+  const [muteFeedbackKey, setMuteFeedbackKey] = useState(0);
+  const [feedbackShowsMuted, setFeedbackShowsMuted] = useState(true);
 
   const tryPlay = useCallback((vid: HTMLVideoElement) => {
     vid.play().catch(() => {});
   }, []);
 
   useEffect(() => {
+    if (!isActive) {
+      setMuteFeedbackKey(0);
+      return;
+    }
+    if (!useDirect) return;
+    setMuted(true);
+    const vid = videoRef.current;
+    if (vid) {
+      vid.muted = true;
+      tryPlay(vid);
+    }
+  }, [isActive, useDirect, id, tryPlay]);
+
+  useEffect(() => {
     const vid = videoRef.current;
     if (!vid || !isActive || !useDirect) return;
-    vid.muted = true;
-    tryPlay(vid);
-  }, [isActive, useDirect, tryPlay]);
+    vid.muted = muted;
+  }, [muted, isActive, useDirect]);
+
+  const handleMuteTap = useCallback(() => {
+    const next = !muted;
+    setMuted(next);
+    setFeedbackShowsMuted(next);
+    setMuteFeedbackKey((k) => k + 1);
+  }, [muted]);
+
+  const handleMuteFeedbackEnd = useCallback(() => {
+    setMuteFeedbackKey(0);
+  }, []);
 
   return (
-    <div className="relative h-[100dvh] w-full snap-start snap-always flex items-center justify-center bg-black">
+    <div className="relative h-[100dvh] w-full snap-start snap-always flex items-center justify-center bg-black overflow-hidden">
       {isActive ? (
         useDirect ? (
           <video
             ref={videoRef}
             src={directVideoUrl}
-            className="absolute inset-0 w-full h-full object-contain"
-            muted
+            className="absolute inset-0 h-full w-full object-cover md:object-contain"
+            muted={muted}
             loop
             playsInline
-            controls
             poster={thumbnail}
             onLoadedData={() => {
               const vid = videoRef.current;
@@ -80,7 +105,7 @@ export default function VideoCard({
         ) : (
           <iframe
             src={embedUrl}
-            className="absolute inset-0 w-full h-full"
+            className="absolute inset-0 w-full h-full border-0"
             allow="autoplay; encrypted-media; picture-in-picture; fullscreen"
             allowFullScreen
             title={title}
@@ -90,70 +115,110 @@ export default function VideoCard({
         <img
           src={thumbnail}
           alt={title}
-          className="absolute inset-0 w-full h-full object-cover"
+          className="absolute inset-0 h-full w-full object-cover md:object-contain"
         />
       )}
 
-      {/* Source badge */}
-      <div className="absolute top-4 right-4 z-30">
-        <span
-          className={`inline-flex items-center gap-1 rounded-full ${meta.color} px-3 py-1 text-xs font-semibold text-white shadow-lg`}
-        >
-          <PlatformIcon source={source} />
-          {meta.label}
-        </span>
-      </div>
+      {isActive && useDirect && (
+        <>
+          <button
+            type="button"
+            onClick={handleMuteTap}
+            aria-label={muted ? "Unmute video" : "Mute video"}
+            aria-pressed={muted}
+            className="absolute inset-y-0 left-0 z-[15] w-[calc(100%-5rem)] cursor-pointer border-0 bg-transparent p-0 outline-none focus-visible:ring-2 focus-visible:ring-white/50 focus-visible:ring-offset-2 focus-visible:ring-offset-black"
+          />
+          {muteFeedbackKey > 0 && (
+            <div
+              key={muteFeedbackKey}
+              className="mute-tap-feedback pointer-events-none absolute left-1/2 top-1/2 z-[25] flex h-20 w-20 items-center justify-center rounded-full bg-black/55 text-white"
+              onAnimationEnd={handleMuteFeedbackEnd}
+            >
+              {feedbackShowsMuted ? (
+                <SpeakerMutedIcon className="h-9 w-9" />
+              ) : (
+                <SpeakerOnIcon className="h-9 w-9" />
+              )}
+            </div>
+          )}
+        </>
+      )}
 
-      {/* Save button — right side action bar */}
+      <span
+        className="pointer-events-none absolute right-3 top-[max(3.5rem,env(safe-area-inset-top))] z-30 text-[10px] font-medium tracking-wide text-white/35"
+        aria-hidden
+      >
+        {platformShort[source]}
+      </span>
+
       {onToggleSave && (
-        <div className="absolute right-3 bottom-32 z-30 flex flex-col items-center gap-1">
+        <div className="absolute right-2 bottom-[max(6rem,calc(env(safe-area-inset-bottom)+5rem))] z-30 flex flex-col items-center gap-1">
           <SaveButton isSaved={isSaved} onToggle={onToggleSave} />
-          <span className="text-[10px] font-medium text-white drop-shadow-lg">
+          <span className="text-[11px] font-semibold text-white drop-shadow-[0_1px_2px_rgba(0,0,0,0.8)]">
             {isSaved ? "Saved" : "Save"}
           </span>
         </div>
       )}
 
-      {/* Bottom gradient + info */}
-      <div className="absolute bottom-0 left-0 right-0 z-20 bg-gradient-to-t from-black/80 via-black/40 to-transparent px-5 pb-8 pt-16 pointer-events-none">
-        <p className="text-white text-base font-semibold leading-tight line-clamp-2 drop-shadow-lg">
+      <div className="pointer-events-none absolute bottom-0 left-0 right-14 z-20 bg-gradient-to-t from-black/85 via-black/35 to-transparent px-4 pb-[max(1.25rem,env(safe-area-inset-bottom))] pt-20">
+        <p className="text-[15px] font-bold leading-snug text-white drop-shadow-md">
+          @
+          {decodeHTMLEntities(channelTitle).replace(/^@+/, "")}
+        </p>
+        <p className="mt-1 line-clamp-3 text-sm leading-snug text-white/90 drop-shadow-md">
           {decodeHTMLEntities(title)}
         </p>
-        <div className="flex items-center gap-2 mt-1">
-          <p className="text-white/70 text-sm drop-shadow-lg">
-            {channelTitle}
-          </p>
-          {source === "tiktok" && videoUrl && (
-            <a
-              href={videoUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="pointer-events-auto text-xs text-white/50 underline hover:text-white/80 transition-colors"
-            >
-              Open in app
-            </a>
-          )}
-        </div>
+        {source === "tiktok" && videoUrl && (
+          <a
+            href={videoUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="pointer-events-auto mt-2 inline-block text-xs font-medium text-white/55 underline decoration-white/30 underline-offset-2 transition-colors hover:text-white/85"
+          >
+            Open in TikTok
+          </a>
+        )}
       </div>
     </div>
   );
 }
 
-function PlatformIcon({ source }: { source: Platform }) {
-  switch (source) {
-    case "youtube":
-      return (
-        <svg className="h-3 w-3" viewBox="0 0 24 24" fill="currentColor">
-          <path d="M23.498 6.186a3.016 3.016 0 0 0-2.122-2.136C19.505 3.546 12 3.546 12 3.546s-7.505 0-9.377.504A3.017 3.017 0 0 0 .502 6.186C0 8.07 0 12 0 12s0 3.93.502 5.814a3.016 3.016 0 0 0 2.122 2.136c1.871.504 9.376.504 9.376.504s7.505 0 9.377-.504a3.015 3.015 0 0 0 2.122-2.136C24 15.93 24 12 24 12s0-3.93-.502-5.814zM9.545 15.568V8.432L15.818 12l-6.273 3.568z" />
-        </svg>
-      );
-    case "tiktok":
-      return (
-        <svg className="h-3 w-3" viewBox="0 0 24 24" fill="currentColor">
-          <path d="M19.59 6.69a4.83 4.83 0 0 1-3.77-4.25V2h-3.45v13.67a2.89 2.89 0 0 1-2.88 2.5 2.89 2.89 0 0 1-2.89-2.89 2.89 2.89 0 0 1 2.89-2.89c.28 0 .54.04.79.1v-3.5a6.37 6.37 0 0 0-.79-.05A6.34 6.34 0 0 0 3.15 15a6.34 6.34 0 0 0 6.34 6.34 6.34 6.34 0 0 0 6.34-6.34V8.69a8.16 8.16 0 0 0 4.77 1.52V6.79a4.85 4.85 0 0 1-1.01-.1z" />
-        </svg>
-      );
-  }
+function SpeakerOnIcon({ className }: { className?: string }) {
+  return (
+    <svg
+      className={className}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={2}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden
+    >
+      <path d="M11 5L6 9H2v6h4l5 4V5z" />
+      <path d="M15.54 8.46a5 5 0 010 7.07" />
+      <path d="M19.07 4.93a10 10 0 010 14.14" />
+    </svg>
+  );
+}
+
+function SpeakerMutedIcon({ className }: { className?: string }) {
+  return (
+    <svg
+      className={className}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={2}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden
+    >
+      <path d="M11 5L6 9H2v6h4l5 4V5z" />
+      <line x1="22" y1="9" x2="16" y2="15" />
+      <line x1="16" y1="9" x2="22" y2="15" />
+    </svg>
+  );
 }
 
 function decodeHTMLEntities(text: string): string {
